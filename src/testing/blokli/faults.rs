@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use dashmap::{DashMap, DashSet};
-use hopr_api::chain::ChainEvent;
+use hopr_api::{chain::ChainEvent, node::ComponentStatus};
 
 use super::connector::TestConnectorError;
 
@@ -122,6 +122,8 @@ pub struct ChainFaults {
     /// simultaneously outstanding writes each observe a total of 1, under-reporting the peak.
     in_flight_total: std::sync::atomic::AtomicUsize,
     peak_in_flight_total: std::sync::atomic::AtomicUsize,
+    /// What the connector reports as its status; `None` is `Ready`.
+    status: std::sync::Mutex<Option<ComponentStatus>>,
 }
 
 impl ChainFaults {
@@ -152,6 +154,28 @@ impl ChainFaults {
     /// Resumes delivery of `kind`.
     pub fn deliver_event(&self, kind: EventKind) {
         self.withheld_events.remove(&kind);
+    }
+
+    /// Makes the connector report `status` as its component status from now on.
+    ///
+    /// Stands in for a real connector that has detected its own trouble, such as writes that keep
+    /// timing out, so that a test of a caller can assume the chain reports it correctly.
+    pub fn set_status(&self, status: ComponentStatus) {
+        *self.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+    }
+
+    /// Makes the connector report `Ready` again.
+    pub fn reset_status(&self) {
+        *self.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    /// The status the connector reports: `Ready` unless [`ChainFaults::set_status`] changed it.
+    pub fn status(&self) -> ComponentStatus {
+        self.status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or(ComponentStatus::Ready)
     }
 
     /// Times `op` was invoked, counted on entry, before any injected fault.
@@ -272,4 +296,28 @@ impl Drop for InFlightGuard {
 
 fn injected_fault(op: ChainOp) -> TestConnectorError {
     TestConnectorError::from(anyhow::anyhow!("injected fault on {op:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chain_faults_should_report_ready_until_a_status_is_set() {
+        let faults = ChainFaults::default();
+
+        assert_eq!(faults.status(), ComponentStatus::Ready);
+    }
+
+    #[test]
+    fn chain_faults_should_report_the_status_that_was_set_until_it_is_reset() {
+        let faults = ChainFaults::default();
+        let degraded = ComponentStatus::Degraded("chain writes are not being confirmed".into());
+
+        faults.set_status(degraded.clone());
+        assert_eq!(faults.status(), degraded);
+
+        faults.reset_status();
+        assert_eq!(faults.status(), ComponentStatus::Ready);
+    }
 }

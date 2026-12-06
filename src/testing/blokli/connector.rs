@@ -1304,7 +1304,7 @@ where
     C: BlokliQueryClient + BlokliSubscriptionClient + BlokliTransactionClient + Clone + Send + Sync + 'static,
 {
     fn component_status(&self) -> hopr_api::node::ComponentStatus {
-        hopr_api::node::ComponentStatus::Ready
+        self.faults.status()
     }
 }
 
