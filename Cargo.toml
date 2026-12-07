@@ -139,10 +139,10 @@ tracing   = { workspace = true, optional = true }
 lazy_static = { workspace = true, optional = true }
 
 # network-types-serde + telemetry
-const-hex  = "1.19.3"
+const-hex  = "1.20.0"
 hopr-api   = { workspace = true, optional = true }
 hopr-types = { workspace = true, optional = true }
-serde_json = "1.0.154"
+serde_json = "1.0.156"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = { workspace = true, optional = true }
@@ -196,15 +196,15 @@ resolver = "3"
 
 [workspace.dependencies]
 # --- external crates ---
-anyhow = "1.0.104"
-arrayvec = "0.7.8"
+anyhow = "1.0.105"
+arrayvec = "0.7.9"
 assertables = "10.1.0"
 async-broadcast = "0.7.2"
-async-lock = "3.4.2"
+async-lock = "3.5.0"
 async-trait = "0.1.92"
 auto_impl = "1.4.0"
-blokli-client = "0.38.0"
-crossfire = { version = "3.1.22", default-features = false }
+blokli-client = "0.38.1"
+crossfire = { version = "3.1.23", default-features = false }
 dashmap = "6.2.1"
 event-listener = "5.4.2"
 flume = { version = "0.12.0", default-features = false, features = ["async"] }
@@ -213,7 +213,7 @@ futures = { version = "0.3.34", default-features = false, features = [
   "std",
 ] }
 futures-time = "3.1.0"
-hickory-resolver = { version = "0.26.3", default-features = false, features = [
+hickory-resolver = { version = "0.26.4", default-features = false, features = [
   "system-config",
 ] }
 indexmap = "2.14.2"
@@ -227,8 +227,8 @@ libp2p-identity = { version = "0.2.14", features = [
 multiaddr = "0.18.2"
 parameterized = "2.0.0"
 pcap-file = "2.0.0"
-pin-project = "1.1.13"
-rand = { version = "0.10.3", features = ["thread_rng"] }
+pin-project = "1.2.0"
+rand = { version = "0.10.4", features = ["thread_rng"] }
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_bytes = "0.11.19"
@@ -253,9 +253,9 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 ] }
 
 # --- HOPR crates (crates.io) ---
-hopr-api = { version = "6.0.0", features = [
+hopr-api = { version = "6.1.0", features = [
   "node",
   "types-internal",
   "types-with-bindings",
 ] }
-hopr-types = { version = "6.0.0", features = ["use-bindings"] }
+hopr-types = { version = "6.0.1", features = ["use-bindings"] }
