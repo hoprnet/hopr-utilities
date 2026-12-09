@@ -44,7 +44,7 @@ pub enum ChainOp {
     /// `ChainWriteChannelOperations::close_channel`, which both initiates and
     /// finalizes a closure depending on the channel's status.
     CloseChannel,
-    /// `ChainWriteSafeOperations::set_safe_allowance`.
+    /// `ChainWriteSafeAllowanceOperations::set_safe_allowance`.
     SetSafeAllowance,
 }
 

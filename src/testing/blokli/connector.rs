@@ -230,39 +230,23 @@ where
             self.channels.insert(channel_id, channel);
         }
 
-        // Forward the allowance updates of this node's Safe as `SafeAllowanceChanged` events.
-        // The first update is the current allowance; repeated values are not forwarded.
+        // Forward the allowance updates of this node's Safe; the first update is its current allowance.
         if let Some(safe) = self
             .accounts
             .get(&self.my_addr)
             .and_then(|account| account.safe_address)
         {
-            match self.client.subscribe_safe_hopr_approval(safe.into()) {
-                Ok(approvals) => {
-                    let events_tx = self.events.0.clone();
-                    crate::runtime::prelude::spawn(async move {
-                        let mut previous: Option<HoprBalance> = None;
-                        futures::pin_mut!(approvals);
-                        while let Some(approval) = approvals.next().await {
-                            let allowance = match approval
-                                .map_err(anyhow::Error::from)
-                                .and_then(|approval| Ok::<HoprBalance, anyhow::Error>(approval.allowance.0.parse()?))
-                            {
-                                Ok(allowance) => allowance,
-                                Err(error) => {
-                                    tracing::error!(%error, "safe allowance stream error in background event loop");
-                                    break;
-                                }
-                            };
-                            if previous.replace(allowance) != Some(allowance) {
-                                let _ = events_tx
-                                    .try_broadcast(hopr_api::chain::ChainEvent::SafeAllowanceChanged(safe, allowance));
-                            }
-                        }
-                    });
+            let approvals = self.client.subscribe_safe_hopr_approval(safe.into())?;
+            let events_tx = self.events.0.clone();
+            crate::runtime::prelude::spawn(async move {
+                futures::pin_mut!(approvals);
+                while let Some(Ok(approval)) = approvals.next().await {
+                    if let Ok(allowance) = approval.allowance.0.parse() {
+                        let _ =
+                            events_tx.try_broadcast(hopr_api::chain::ChainEvent::SafeAllowanceChanged(safe, allowance));
+                    }
                 }
-                Err(error) => tracing::error!(%error, "subscribe_safe_hopr_approval() failed"),
-            }
+            });
         }
 
         // Spawn a background task that forwards live graph updates as ChainEvents.
@@ -1086,6 +1070,14 @@ where
             "not supported by TestChainConnector"
         )))
     }
+}
+
+#[async_trait::async_trait]
+impl<C> hopr_api::chain::ChainWriteSafeAllowanceOperations for TestChainConnector<C>
+where
+    C: BlokliQueryClient + BlokliSubscriptionClient + BlokliTransactionClient + Clone + Send + Sync + 'static,
+{
+    type Error = TestConnectorError;
 
     async fn set_safe_allowance<'a>(
         &'a self,

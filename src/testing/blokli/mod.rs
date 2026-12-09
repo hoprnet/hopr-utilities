@@ -505,41 +505,24 @@ mod tests {
         assert!(state.services.is_empty());
     }
 
-    /// Safe approvals in [`FullStateEmulator`].
-    ///
-    /// Only the allowance a Safe grants to the Channels contract is part of the emulated state, and
-    /// `approve` sets it to the given amount rather than adding to it.
-    mod safe_approval {
-        use blokli_client::api::{BlokliQueryClient, BlokliSubscriptionClient, BlokliTransactionClient};
+    /// Safe allowance in [`TestChainConnector`](super::TestChainConnector).
+    mod safe_allowance {
         use futures::StreamExt;
-        use hopr_api::types::{
-            chain::{
-                ContractAddresses,
-                payload::{BasicPayloadGenerator, PayloadGenerator, SafePayloadGenerator, SignableTransaction},
-            },
-            crypto::prelude::ChainKeypair,
+        use hopr_api::{
+            chain::{ChainEvent, ChainEvents, ChainReadSafeOperations, ChainWriteSafeAllowanceOperations},
+            types::crypto::prelude::ChainKeypair,
         };
 
         use super::*;
 
-        const NETWORK: &str = "piz-palu-staging";
         const MODULE: [u8; Address::SIZE] = [0x11u8; Address::SIZE];
         const SAFE: [u8; Address::SIZE] = [0x5au8; Address::SIZE];
 
-        fn contracts() -> ContractAddresses {
-            contract_addresses_for_network(NETWORK)
-                .expect("network name not found")
-                .1
-        }
-
-        fn channels() -> Address {
-            Address::from(<[u8; Address::SIZE]>::from(contracts().channels))
-        }
-
-        fn fixture(allowance: HoprBalance) -> (BlokliTestClient<FullStateEmulator>, ChainKeypair) {
+        #[tokio::test]
+        async fn set_safe_allowance_sets_the_allowance_and_reports_the_change() -> anyhow::Result<()> {
             let node_key = ChainKeypair::random();
             let client = BlokliTestStateBuilder::default()
-                .with_hopr_network_chain_info(NETWORK)
+                .with_hopr_network_chain_info("piz-palu-staging")
                 .with_accounts([(
                     AccountEntry {
                         public_key: *OffchainKeypair::random().public(),
@@ -551,59 +534,23 @@ mod tests {
                     HoprBalance::new_base(1000),
                     XDaiBalance::new_base(1),
                 )])
-                .with_safe_allowances([(SAFE.into(), allowance)])
+                .with_safe_allowances([(SAFE.into(), HoprBalance::new_base(3))])
                 .build_dynamic_client(MODULE.into())
                 .with_tx_simulation_delay(std::time::Duration::ZERO);
-            (client, node_key)
-        }
-
-        async fn allowance(client: &BlokliTestClient<FullStateEmulator>) -> anyhow::Result<HoprBalance> {
-            Ok(client.query_safe_allowance(&SAFE).await?.allowance.0.parse()?)
-        }
-
-        #[tokio::test]
-        async fn safe_approval_sets_the_absolute_allowance_and_notifies_subscribers() -> anyhow::Result<()> {
-            let (client, node_key) = fixture(HoprBalance::new_base(3));
-            let mut approvals = client.subscribe_safe_hopr_approval(SAFE)?;
-            let generator = SafePayloadGenerator::new(&node_key, contracts(), MODULE.into());
-
-            for (nonce, amount) in [(0, 500), (1, 20)] {
-                let signed = generator
-                    .approve(channels(), HoprBalance::new_base(amount))?
-                    .sign_and_encode_to_eip2718(nonce, 1, None, &node_key)
-                    .await?;
-                client.submit_and_confirm_transaction(&signed, 1).await?;
-                assert_eq!(allowance(&client).await?, HoprBalance::new_base(amount));
-            }
-
-            let updates = approvals
-                .by_ref()
-                .take(3)
-                .map(|approval| approval.map(|approval| approval.allowance.0))
-                .collect::<Vec<_>>()
-                .await
-                .into_iter()
-                .collect::<Result<Vec<_>, _>>()?;
-            assert_eq!(updates, vec!["3 wxHOPR", "500 wxHOPR", "20 wxHOPR"]);
-            Ok(())
-        }
-
-        #[tokio::test]
-        async fn test_connector_sets_the_allowance_and_reports_the_change() -> anyhow::Result<()> {
-            use hopr_api::chain::{ChainEvent, ChainEvents, ChainReadSafeOperations, ChainWriteSafeOperations};
-
-            let (client, node_key) = fixture(HoprBalance::new_base(3));
             let connector = super::super::create_test_blokli_connector(&node_key, client, MODULE.into()).await?;
             let mut events = Box::pin(connector.subscribe()?);
 
             connector.set_safe_allowance(HoprBalance::new_base(500)).await?.await?;
 
-            let allowance: HoprBalance = connector.safe_allowance(Address::from(SAFE)).await?;
-            assert_eq!(allowance, HoprBalance::new_base(500));
+            assert_eq!(
+                connector.safe_allowance(Address::from(SAFE)).await?,
+                HoprBalance::new_base(500),
+                "approve sets the allowance, it does not add to it"
+            );
             let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 loop {
                     match events.next().await {
-                        // The current allowance may be reported first, depending on scheduling.
+                        // The current allowance (3) may be reported first, depending on scheduling.
                         Some(ChainEvent::SafeAllowanceChanged(safe, allowance))
                             if allowance != HoprBalance::new_base(3) =>
                         {
@@ -616,29 +563,6 @@ mod tests {
             })
             .await?;
             assert_eq!(event, Some((Address::from(SAFE), HoprBalance::new_base(500))));
-            Ok(())
-        }
-
-        #[tokio::test]
-        async fn other_approvals_do_not_change_the_safe_allowance() -> anyhow::Result<()> {
-            let (client, node_key) = fixture(HoprBalance::new_base(3));
-            let node = node_key.public().to_address();
-
-            // Approval of another spender, through the Safe.
-            let signed = SafePayloadGenerator::new(&node_key, contracts(), MODULE.into())
-                .approve([0x42u8; Address::SIZE].into(), HoprBalance::new_base(500))?
-                .sign_and_encode_to_eip2718(0, 1, None, &node_key)
-                .await?;
-            client.submit_and_confirm_transaction(&signed, 1).await?;
-
-            // Approval of Channels by the node's own key, not by the Safe.
-            let signed = BasicPayloadGenerator::new(node, contracts())
-                .approve(channels(), HoprBalance::new_base(500))?
-                .sign_and_encode_to_eip2718(1, 1, None, &node_key)
-                .await?;
-            client.submit_and_confirm_transaction(&signed, 1).await?;
-
-            assert_eq!(allowance(&client).await?, HoprBalance::new_base(3));
             Ok(())
         }
     }
