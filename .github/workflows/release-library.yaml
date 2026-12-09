@@ -13,18 +13,19 @@ on:
           - patch
           - minor
           - major
+permissions: {}
 concurrency:
   group: release
   cancel-in-progress: false
 jobs:
   build-library:
     name: Build Library
-    uses: hoprnet/hopr-workflows/.github/workflows/build-library.yaml@45221eb1aadfc5c46751306c5c7d6d291c8a24b3 # build-library-v3.1.2
+    uses: hoprnet/hopr-workflows/.github/workflows/build-library.yaml@43c833e72dffe4f2f3be60193733e5657f8aa0d7 # build-library-v4.0.0
     permissions:
       contents: read
       id-token: write
     with:
-      source_branch: ${{ github.ref_name }}
+      repo_sha: ${{ github.sha }}
       version_type: release
       architecture: x86_64-linux
       build_file: Cargo.toml
@@ -53,3 +54,6 @@ jobs:
           zulip_channel: hopr-utilities
           zulip_topic: Releases
           github_app_private_key: ${{ secrets.GH_APP_HOPRNET_BOT_PRIVATE_KEY }}
+        env:
+          # The bump commit runs the pre-commit hook that `nix develop` installs, but the checkout has no config
+          PRE_COMMIT_ALLOW_NO_CONFIG: "1"
