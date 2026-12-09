@@ -259,7 +259,3 @@ hopr-api = { version = "6.3.0", features = [
   "types-with-bindings",
 ] }
 hopr-types = { version = "6.0.0", features = ["use-bindings"] }
-
-# Development only: blokli-client 0.38.2 (safeHoprApproval) is merged but not released yet. Remove after release.
-[patch.crates-io]
-blokli-client = { git = "https://github.com/hoprnet/blokli-client", branch = "main" }
