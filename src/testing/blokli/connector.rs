@@ -231,6 +231,8 @@ where
         }
 
         // Forward the allowance updates of this node's Safe; the first update is its current allowance.
+        // shortcut: like the real connector, the Safe is looked up once per connect; a Safe registered later is
+        // followed after the next connect.
         if let Some(safe) = self
             .accounts
             .get(&self.my_addr)
@@ -240,7 +242,15 @@ where
             let events_tx = self.events.0.clone();
             crate::runtime::prelude::spawn(async move {
                 futures::pin_mut!(approvals);
-                while let Some(Ok(approval)) = approvals.next().await {
+                // An `Err` item is recoverable: blokli-client retries the subscription, so keep polling.
+                while let Some(approval) = approvals.next().await {
+                    let approval = match approval {
+                        Ok(approval) => approval,
+                        Err(error) => {
+                            tracing::warn!(%error, %safe, "safe allowance subscription error");
+                            continue;
+                        }
+                    };
                     if let Ok(allowance) = approval.allowance.0.parse() {
                         let _ =
                             events_tx.try_broadcast(hopr_api::chain::ChainEvent::SafeAllowanceChanged(safe, allowance));
