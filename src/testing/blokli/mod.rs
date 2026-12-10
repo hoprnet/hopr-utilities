@@ -505,6 +505,68 @@ mod tests {
         assert!(state.services.is_empty());
     }
 
+    /// Safe allowance in [`TestChainConnector`](super::TestChainConnector).
+    mod safe_allowance {
+        use futures::StreamExt;
+        use hopr_api::{
+            chain::{ChainEvent, ChainEvents, ChainReadSafeOperations, ChainWriteSafeAllowanceOperations},
+            types::crypto::prelude::ChainKeypair,
+        };
+
+        use super::*;
+
+        const MODULE: [u8; Address::SIZE] = [0x11u8; Address::SIZE];
+        const SAFE: [u8; Address::SIZE] = [0x5au8; Address::SIZE];
+
+        #[tokio::test]
+        async fn set_safe_allowance_sets_the_allowance_and_reports_the_change() -> anyhow::Result<()> {
+            let node_key = ChainKeypair::random();
+            let client = BlokliTestStateBuilder::default()
+                .with_hopr_network_chain_info("piz-palu-staging")
+                .with_accounts([(
+                    AccountEntry {
+                        public_key: *OffchainKeypair::random().public(),
+                        chain_addr: node_key.public().to_address(),
+                        entry_type: AccountType::NotAnnounced,
+                        safe_address: Some(SAFE.into()),
+                        key_id: 0u32.into(),
+                    },
+                    HoprBalance::new_base(1000),
+                    XDaiBalance::new_base(1),
+                )])
+                .with_safe_allowances([(SAFE.into(), HoprBalance::new_base(3))])
+                .build_dynamic_client(MODULE.into())
+                .with_tx_simulation_delay(std::time::Duration::ZERO);
+            let connector = super::super::create_test_blokli_connector(&node_key, client, MODULE.into()).await?;
+            let mut events = Box::pin(connector.subscribe()?);
+
+            connector.set_safe_allowance(HoprBalance::new_base(500)).await?.await?;
+
+            assert_eq!(
+                connector.safe_allowance(Address::from(SAFE)).await?,
+                HoprBalance::new_base(500),
+                "approve sets the allowance, it does not add to it"
+            );
+            let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    match events.next().await {
+                        // The current allowance (3) may be reported first, depending on scheduling.
+                        Some(ChainEvent::SafeAllowanceChanged(safe, allowance))
+                            if allowance != HoprBalance::new_base(3) =>
+                        {
+                            break Some((safe, allowance));
+                        }
+                        Some(_) => continue,
+                        None => break None,
+                    }
+                }
+            })
+            .await?;
+            assert_eq!(event, Some((Address::from(SAFE), HoprBalance::new_base(500))));
+            Ok(())
+        }
+    }
+
     /// Withdrawal attribution in [`FullStateEmulator`].
     ///
     /// A `SafePayloadGenerator` transfer is signed by the node key but executed by the Safe through

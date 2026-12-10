@@ -182,7 +182,9 @@ where
         (*self.client).clone()
     }
 
-    /// Loads initial state via finite queries and spawns a background task for live event forwarding.
+    /// Loads initial state via finite queries and spawns background tasks for live event forwarding.
+    ///
+    /// One task forwards graph updates; another forwards the registered Safe's allowance updates.
     pub async fn connect(&mut self) -> anyhow::Result<()> {
         // Fetch chain info to initialize the payload generator and cache ticket values.
         let chain_info_raw = self.client.query_chain_info().await?;
@@ -226,6 +228,35 @@ where
             let channel = Self::convert_channel_model(&channel_model, src_addr, dst_addr)?;
             let channel_id = *channel.get_id();
             self.channels.insert(channel_id, channel);
+        }
+
+        // Forward the allowance updates of this node's Safe; the first update is its current allowance.
+        // shortcut: like the real connector, the Safe is looked up once per connect; a Safe registered later is
+        // followed after the next connect.
+        if let Some(safe) = self
+            .accounts
+            .get(&self.my_addr)
+            .and_then(|account| account.safe_address)
+        {
+            let approvals = self.client.subscribe_safe_hopr_approval(safe.into())?;
+            let events_tx = self.events.0.clone();
+            crate::runtime::prelude::spawn(async move {
+                futures::pin_mut!(approvals);
+                // An `Err` item is recoverable: blokli-client retries the subscription, so keep polling.
+                while let Some(approval) = approvals.next().await {
+                    let approval = match approval {
+                        Ok(approval) => approval,
+                        Err(error) => {
+                            tracing::warn!(%error, %safe, "safe allowance subscription error");
+                            continue;
+                        }
+                    };
+                    if let Ok(allowance) = approval.allowance.0.parse() {
+                        let _ =
+                            events_tx.try_broadcast(hopr_api::chain::ChainEvent::SafeAllowanceChanged(safe, allowance));
+                    }
+                }
+            });
         }
 
         // Spawn a background task that forwards live graph updates as ChainEvents.
@@ -1048,6 +1079,49 @@ where
         Err(TestConnectorError::from(anyhow::anyhow!(
             "not supported by TestChainConnector"
         )))
+    }
+}
+
+#[async_trait::async_trait]
+impl<C> hopr_api::chain::ChainWriteSafeAllowanceOperations for TestChainConnector<C>
+where
+    C: BlokliQueryClient + BlokliSubscriptionClient + BlokliTransactionClient + Clone + Send + Sync + 'static,
+{
+    type Error = TestConnectorError;
+
+    async fn set_safe_allowance<'a>(
+        &'a self,
+        amount: HoprBalance,
+    ) -> Result<futures::future::BoxFuture<'a, Result<hopr_api::chain::ChainReceipt, Self::Error>>, Self::Error> {
+        self.faults.gate(ChainOp::SetSafeAllowance).await?;
+
+        let channels = self
+            .fetch_parsed_chain_info()
+            .await?
+            .chain_info
+            .contract_addresses
+            .channels;
+        let tx_req = self
+            .payload_gen()?
+            .approve(Address::from(<[u8; 20]>::from(channels)), amount)?;
+        let receipt = Self::send_tx(
+            &self.client,
+            tx_req,
+            self.chain_id()?,
+            &self.chain_key,
+            &self.nonce_for(&self.my_addr),
+        )
+        .await
+        .map_err(TestConnectorError::from)?;
+
+        // The simulated transaction is applied on submission, so only the confirmation fault remains.
+        let faults = self.faults.clone();
+        let in_flight = faults.enter_in_flight(ChainOp::SetSafeAllowance);
+        Ok(Box::pin(async move {
+            let _in_flight = in_flight;
+            faults.confirm(ChainOp::SetSafeAllowance).await?;
+            Ok(receipt)
+        }))
     }
 }
 
