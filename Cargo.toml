@@ -11,7 +11,7 @@ name         = "hopr-utilities"
 readme       = "README.md"
 repository   = "https://github.com/hoprnet/hopr-utilities"
 rust-version = "1.97"
-version      = "0.22.1"
+version      = "0.23.0"
 
 [lints.rust]
 # `tokio_unstable` gates the cooperative-yield (`tokio::task::coop`) code paths; declare it so the
@@ -219,12 +219,12 @@ hickory-resolver = { version = "0.26.3", default-features = false, features = [
 indexmap = "2.14.2"
 lazy_static = "1.5.1"
 libc = "0.2.191"
-libp2p-identity = { version = "0.2.14", features = [
+libp2p-identity = { version = "0.3.1", features = [
   "ed25519",
   "peerid",
   "rand",
 ] }
-multiaddr = "0.18.2"
+multiaddr = "0.19.1"
 parameterized = "2.0.0"
 pcap-file = "2.0.0"
 pin-project = "1.1.13"
@@ -253,9 +253,11 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 ] }
 
 # --- HOPR crates (crates.io) ---
-hopr-api = { version = "6.3.0", features = [
+hopr-api = { git = "https://github.com/hoprnet/hopr-api", rev = "80c77599cfb49c7929e69e6bf004237bf0d067b9", features = [
   "node",
   "types-internal",
   "types-with-bindings",
 ] }
-hopr-types = { version = "6.0.0", features = ["use-bindings"] }
+hopr-types = { git = "https://github.com/hoprnet/hopr-types", rev = "df2a11854c8c7643ec54c28baf5ea4e3ec50256a", features = [
+  "use-bindings",
+] }
