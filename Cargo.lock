@@ -3513,7 +3513,8 @@ dependencies = [
 [[package]]
 name = "hopr-api"
 version = "7.0.0"
-source = "git+https://github.com/hoprnet/hopr-api?rev=80c77599cfb49c7929e69e6bf004237bf0d067b9#80c77599cfb49c7929e69e6bf004237bf0d067b9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8974e40209ac56db6b73ccf7deb82e8d30175e5f1b0e7ab3c47cf9bacbfa5e02"
 dependencies = [
  "async-trait",
  "atomic_enum",
@@ -3601,7 +3602,8 @@ dependencies = [
 [[package]]
 name = "hopr-types"
 version = "7.0.0"
-source = "git+https://github.com/hoprnet/hopr-types?rev=df2a11854c8c7643ec54c28baf5ea4e3ec50256a#df2a11854c8c7643ec54c28baf5ea4e3ec50256a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1af7391c930f7f0ec6255d0824f77f158cc2e26e7da315189dc4290a2d63eeb"
 dependencies = [
  "aes",
  "anyhow",
