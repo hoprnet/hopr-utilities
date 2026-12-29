@@ -255,4 +255,4 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 # --- HOPR crates (crates.io) ---
 hopr-api   = { version = "8.0.0", features = ["node", "types-internal"] }
-hopr-types = { version = "7.1.0" }
+hopr-types = { version = "7.2.0" }
