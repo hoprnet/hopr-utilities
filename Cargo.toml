@@ -87,6 +87,7 @@ testing-blokli = [
   "dep:hopr-types",
   "dep:thiserror",
   "dep:tracing",
+  "hopr-types/use-bindings",
   "runtime-tokio",
 ]
 
@@ -253,9 +254,5 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 ] }
 
 # --- HOPR crates (crates.io) ---
-hopr-api = { version = "8.0.0", features = [
-  "node",
-  "types-internal",
-  "types-with-bindings",
-] }
-hopr-types = { version = "7.1.0", features = ["use-bindings"] }
+hopr-api   = { version = "8.0.0", features = ["node", "types-internal"] }
+hopr-types = { version = "7.2.0" }
